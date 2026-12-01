@@ -1,15 +1,15 @@
 import { getIdToken, reload } from "firebase/auth";
 import {
-    addDoc,
-    collection,
-    doc,
-    getDoc,
-    getDocs,
-    query,
-    runTransaction,
-    serverTimestamp,
-    updateDoc,
-    where,
+  addDoc,
+  collection,
+  doc,
+  getDoc,
+  getDocsFromServer,
+  query,
+  runTransaction,
+  serverTimestamp,
+  updateDoc,
+  where
 } from "firebase/firestore";
 import { auth, db } from "./firebase";
 
@@ -238,8 +238,7 @@ export const obtenerMisTareas = async (): Promise<ResultadoTareas> => {
         where("assignedTo", "==", user.uid),
       );
 
-  const resultado = await getDocs(consulta);
-
+  const resultado = await getDocsFromServer(consulta);
   // 4. Convertir documentos a objetos Tarea
 
   const tareas: Tarea[] = await Promise.all(
@@ -284,7 +283,7 @@ export const obtenerMisTareas = async (): Promise<ResultadoTareas> => {
 
 export const cambiarEstadoTarea = async (
   tareaId: string,
-  accion: AccionTarea
+  accion: AccionTarea,
 ) => {
   const user = auth.currentUser;
 
@@ -340,11 +339,7 @@ export const cambiarEstadoTarea = async (
       throw new Error("La tarea no pertenece a tu familia.");
     }
 
-    const familiaRef = doc(
-      db,
-      "families",
-      tarea.familyId
-    );
+    const familiaRef = doc(db, "families", tarea.familyId);
 
     const familiaDoc = await transaction.get(familiaRef);
 
@@ -359,13 +354,10 @@ export const cambiarEstadoTarea = async (
     }
 
     if (tarea.estado !== "review") {
-      throw new Error(
-        "La tarea no está pendiente de revisión."
-      );
+      throw new Error("La tarea no está pendiente de revisión.");
     }
 
-    const nuevoEstado =
-      accion === "aprobar" ? "approved" : "rejected";
+    const nuevoEstado = accion === "aprobar" ? "approved" : "rejected";
 
     transaction.update(tareaRef, {
       estado: nuevoEstado,
@@ -374,4 +366,3 @@ export const cambiarEstadoTarea = async (
     });
   });
 };
-

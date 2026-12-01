@@ -1,5 +1,5 @@
 import { router, useFocusEffect } from "expo-router";
-import { useCallback, useState, useRef } from "react";
+import { useCallback, useRef, useState } from "react";
 import {
   ActivityIndicator,
   FlatList,
@@ -44,8 +44,6 @@ export default function Tareas() {
 
   const procesandoRef = useRef(false);
 
-  
-
   // Se ejecuta al entrar o volver a esta pantalla
   useFocusEffect(
     useCallback(() => {
@@ -53,73 +51,64 @@ export default function Tareas() {
     }, [cargarTareas]),
   );
 
-  
-const gestionarTarea = async (
-  tareaId: string,
-  accion: AccionTarea
-) => {
-  // Evitar ejecuciones simultáneas
-  if (procesandoRef.current) {
-    console.log("Acción duplicada bloqueada");
-    return;
-  }
+  const gestionarTarea = async (tareaId: string, accion: AccionTarea) => {
+    // Evitar ejecuciones simultáneas
+    if (procesandoRef.current) {
+      console.log("Acción duplicada bloqueada");
+      return;
+    }
 
-  procesandoRef.current = true;
-  setProcesandoId(tareaId);
-  setMensajeAccion("");
+    procesandoRef.current = true;
+    setProcesandoId(tareaId);
+    setMensajeAccion("");
 
-  try {
-    console.log("Cambiando estado:", tareaId, accion);
-
-    await cambiarEstadoTarea(tareaId, accion);
-
-    console.log("Estado actualizado correctamente");
-
-    setMensajeAccion(
-      accion === "terminar"
-        ? "Tarea enviada a revisión."
-        : accion === "aprobar"
-          ? "Tarea aprobada correctamente."
-          : "Tarea rechazada correctamente."
-    );
-
-    // Recargar tareas después de actualizar
     try {
-      const resultado = await obtenerMisTareas();
-      setDatos(resultado);
-    } catch (error) {
-      console.error("Error al recargar tareas:", error);
+      console.log("Cambiando estado:", tareaId, accion);
+
+      await cambiarEstadoTarea(tareaId, accion);
+
+      console.log("Estado actualizado correctamente");
 
       setMensajeAccion(
-        "El cambio se guardó, pero no se pudo recargar el listado."
+        accion === "terminar"
+          ? "Tarea enviada a revisión."
+          : accion === "aprobar"
+            ? "Tarea aprobada correctamente."
+            : "Tarea rechazada correctamente.",
       );
-    }
 
-  } catch (error) {
-    console.error("Error al cambiar estado:", error);
+      // Recargar tareas después de actualizar
+      try {
+        const resultado = await obtenerMisTareas();
+        setDatos(resultado);
+      } catch (error) {
+        console.error("Error al recargar tareas:", error);
 
-    setMensajeAccion(
-      error instanceof Error
-        ? error.message
-        : "No se pudo actualizar la tarea."
-    );
+        setMensajeAccion(
+          "El cambio se guardó, pero no se pudo recargar el listado.",
+        );
+      }
+    } catch (error) {
+      console.error("Error al cambiar estado:", error);
 
-    // Recuperar el estado real si la escritura falló
-    try {
-      const resultado = await obtenerMisTareas();
-      setDatos(resultado);
-    } catch (recargaError) {
-      console.error(
-        "No se pudo recuperar el listado:",
-        recargaError
+      setMensajeAccion(
+        error instanceof Error
+          ? error.message
+          : "No se pudo actualizar la tarea.",
       );
-    }
 
-  } finally {
-    procesandoRef.current = false;
-    setProcesandoId(null);
-  }
-};
+      // Recuperar el estado real si la escritura falló
+      try {
+        const resultado = await obtenerMisTareas();
+        setDatos(resultado);
+      } catch (recargaError) {
+        console.error("No se pudo recuperar el listado:", recargaError);
+      }
+    } finally {
+      procesandoRef.current = false;
+      setProcesandoId(null);
+    }
+  };
 
   const renderTarea = ({ item }: { item: Tarea }) => {
     const recompensa = (item.recompensaCentimos / 100)
@@ -210,7 +199,7 @@ const gestionarTarea = async (
     );
   };
 
-  if (cargando) {
+  if (cargando && datos === null) {
     return (
       <View style={styles.centrado}>
         <ActivityIndicator size="large" color="#5EC287" />
@@ -266,6 +255,18 @@ const gestionarTarea = async (
             <Text style={styles.titulo}>
               {datos.esAdministrador ? "TAREAS DE MI FAMILIA" : "MIS TAREAS"}
             </Text>
+
+            <TouchableOpacity
+              style={styles.botonActualizar}
+              onPress={cargarTareas}
+              disabled={cargando}
+            >
+              {cargando ? (
+                <ActivityIndicator size="small" color="#2E7D32" />
+              ) : (
+                <Text style={styles.textoActualizar}>🔄 Actualizar tareas</Text>
+              )}
+            </TouchableOpacity>
 
             <Text style={styles.subtitulo}>{datos.tareas.length} tareas</Text>
 
@@ -450,5 +451,23 @@ const styles = StyleSheet.create({
     textAlign: "center",
     padding: 12,
     fontSize: 14,
+  },
+
+  botonActualizar: {
+    backgroundColor: "#E8F5E9",
+    borderWidth: 1,
+    borderColor: "#5EC287",
+    paddingVertical: 12,
+    paddingHorizontal: 20,
+    borderRadius: 10,
+    alignItems: "center",
+    marginTop: 15,
+    width: "100%",
+    maxWidth: 400,
+  },
+  textoActualizar: {
+    color: "#2E7D32",
+    fontSize: 15,
+    fontWeight: "bold",
   },
 });
