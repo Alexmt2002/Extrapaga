@@ -270,6 +270,16 @@ export default function Tareas() {
 
             <Text style={styles.subtitulo}>{datos.tareas.length} tareas</Text>
 
+            {/* El monedero solo aparece para los hijos */}
+            {!datos.esAdministrador && (
+              <TouchableOpacity
+                style={styles.botonMiPaga}
+                onPress={() => router.push("/miPaga")}
+              >
+                <Text style={styles.textoMiPaga}>💰 Ver mi paga</Text>
+              </TouchableOpacity>
+            )}
+
             {datos.esAdministrador && (
               <TouchableOpacity
                 style={styles.boton}
@@ -468,6 +478,22 @@ const styles = StyleSheet.create({
   textoActualizar: {
     color: "#2E7D32",
     fontSize: 15,
+    fontWeight: "bold",
+  },
+
+  botonMiPaga: {
+    backgroundColor: "#5EC287",
+    borderRadius: 12,
+    paddingVertical: 15,
+    paddingHorizontal: 20,
+    alignItems: "center",
+    marginTop: 18,
+    width: "100%",
+    maxWidth: 400,
+  },
+  textoMiPaga: {
+    color: "#FFFFFF",
+    fontSize: 16,
     fontWeight: "bold",
   },
 });
