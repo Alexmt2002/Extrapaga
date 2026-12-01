@@ -1,17 +1,17 @@
-
-import { auth, db } from "./firebase";
 import { getIdToken, reload } from "firebase/auth";
 import {
-  addDoc,
-  collection,
-  doc,
-  query,
-  where,
-  getDoc,
-  getDocs,
-  serverTimestamp,
-  runTransaction,
+    addDoc,
+    collection,
+    doc,
+    getDoc,
+    getDocs,
+    query,
+    runTransaction,
+    serverTimestamp,
+    updateDoc,
+    where,
 } from "firebase/firestore";
+import { auth, db } from "./firebase";
 
 export type HijoAsignable = {
   uid: string;
@@ -35,7 +35,7 @@ export type Tarea = {
   recompensaCentimos: number;
   estado: "pending" | "review" | "approved" | "rejected";
   createdAt?: Date;
-   nombreAsignado: string;
+  nombreAsignado: string;
   avatarAsignado: string;
 };
 
@@ -46,7 +46,6 @@ export type ResultadoTareas = {
 };
 
 export type AccionTarea = "terminar" | "aprobar" | "rechazar";
-
 
 // Obtener los hijos de la familia
 export const obtenerHijosFamilia = async (): Promise<HijoAsignable[]> => {
@@ -85,15 +84,11 @@ export const obtenerHijosFamilia = async (): Promise<HijoAsignable[]> => {
 
   // En nuestro sistema, los padres aprobados son administradores.
   // Por eso obtenemos los miembros que no son administradores.
-  const hijosIds = memberIds.filter(
-    (uid) => !adminIds.includes(uid)
-  );
+  const hijosIds = memberIds.filter((uid) => !adminIds.includes(uid));
 
   const hijos = await Promise.all(
     hijosIds.map(async (uid) => {
-      const perfilDoc = await getDoc(
-        doc(db, "publicProfiles", uid)
-      );
+      const perfilDoc = await getDoc(doc(db, "publicProfiles", uid));
 
       const datos = perfilDoc.exists() ? perfilDoc.data() : null;
 
@@ -102,7 +97,7 @@ export const obtenerHijosFamilia = async (): Promise<HijoAsignable[]> => {
         nombre: datos?.nombre ?? "Perfil pendiente",
         avatar: datos?.avatar ?? "👤",
       };
-    })
+    }),
   );
 
   return hijos;
@@ -232,62 +227,52 @@ export const obtenerMisTareas = async (): Promise<ResultadoTareas> => {
   }
 
   const familia = familiaDoc.data();
-  const esAdministrador =
-    (familia.adminIds as string[]).includes(user.uid);
+  const esAdministrador = (familia.adminIds as string[]).includes(user.uid);
 
   // 3. Preparar la consulta correspondiente
   const consulta = esAdministrador
-    ? query(
-        collection(db, "tasks"),
-        where("familyId", "==", familyId)
-      )
+    ? query(collection(db, "tasks"), where("familyId", "==", familyId))
     : query(
         collection(db, "tasks"),
         where("familyId", "==", familyId),
-        where("assignedTo", "==", user.uid)
+        where("assignedTo", "==", user.uid),
       );
 
   const resultado = await getDocs(consulta);
 
   // 4. Convertir documentos a objetos Tarea
- 
-const tareas: Tarea[] = await Promise.all(
-  resultado.docs.map(async (documento) => {
-    const datos = documento.data();
 
-    // Consultar el perfil público del hijo asignado
-    const perfilDoc = await getDoc(
-      doc(db, "publicProfiles", datos.assignedTo)
-    );
+  const tareas: Tarea[] = await Promise.all(
+    resultado.docs.map(async (documento) => {
+      const datos = documento.data();
 
-    const perfil = perfilDoc.exists()
-      ? perfilDoc.data()
-      : null;
+      // Consultar el perfil público del hijo asignado
+      const perfilDoc = await getDoc(
+        doc(db, "publicProfiles", datos.assignedTo),
+      );
 
-    return {
-      id: documento.id,
-      titulo: datos.titulo,
-      descripcion: datos.descripcion,
-      familyId: datos.familyId,
-      createdBy: datos.createdBy,
-      assignedTo: datos.assignedTo,
-      recompensaCentimos: datos.recompensaCentimos,
-      estado: datos.estado,
-      createdAt: datos.createdAt?.toDate(),
+      const perfil = perfilDoc.exists() ? perfilDoc.data() : null;
 
-      nombreAsignado:
-        perfil?.nombre ?? "Perfil pendiente",
+      return {
+        id: documento.id,
+        titulo: datos.titulo,
+        descripcion: datos.descripcion,
+        familyId: datos.familyId,
+        createdBy: datos.createdBy,
+        assignedTo: datos.assignedTo,
+        recompensaCentimos: datos.recompensaCentimos,
+        estado: datos.estado,
+        createdAt: datos.createdAt?.toDate(),
 
-      avatarAsignado:
-        perfil?.avatar ?? "👤",
-    };
-  })
-);
+        nombreAsignado: perfil?.nombre ?? "Perfil pendiente",
+
+        avatarAsignado: perfil?.avatar ?? "👤",
+      };
+    }),
+  );
   // Ordenar de más reciente a más antigua
   tareas.sort(
-    (a, b) =>
-      (b.createdAt?.getTime() ?? 0) -
-      (a.createdAt?.getTime() ?? 0)
+    (a, b) => (b.createdAt?.getTime() ?? 0) - (a.createdAt?.getTime() ?? 0),
   );
 
   return {
@@ -296,6 +281,7 @@ const tareas: Tarea[] = await Promise.all(
     tieneFamilia: true,
   };
 };
+
 export const cambiarEstadoTarea = async (
   tareaId: string,
   accion: AccionTarea
@@ -314,71 +300,75 @@ export const cambiarEstadoTarea = async (
 
   await getIdToken(user, true);
 
-  const usuarioRef = doc(db, "users", user.uid);
   const tareaRef = doc(db, "tasks", tareaId);
 
+  // ======================================
+  // HIJO: MARCAR TAREA COMO TERMINADA
+  // ======================================
+
+  if (accion === "terminar") {
+    console.log("HIJO: enviando tarea a revisión");
+
+    await updateDoc(tareaRef, {
+      estado: "review",
+      completedAt: serverTimestamp(),
+    });
+
+    console.log("HIJO: tarea actualizada correctamente");
+
+    return;
+  }
+
+  // ======================================
+  // PADRE: APROBAR O RECHAZAR TAREA
+  // ======================================
+
   await runTransaction(db, async (transaction) => {
-    // 1. Leer usuario y tarea
+    const usuarioRef = doc(db, "users", user.uid);
+
     const usuarioDoc = await transaction.get(usuarioRef);
     const tareaDoc = await transaction.get(tareaRef);
 
     if (!usuarioDoc.exists() || !tareaDoc.exists()) {
-      throw new Error("No se ha encontrado el usuario o la tarea.");
+      throw new Error("No se han encontrado los datos.");
     }
 
     const usuario = usuarioDoc.data();
     const tarea = tareaDoc.data();
 
-    if (
-      !usuario.familyId ||
-      usuario.familyId !== tarea.familyId
-    ) {
-      throw new Error("Esta tarea no pertenece a tu familia.");
+    if (usuario.familyId !== tarea.familyId) {
+      throw new Error("La tarea no pertenece a tu familia.");
     }
 
-    // 2. El hijo envía la tarea a revisión
-    if (accion === "terminar") {
-      if (tarea.assignedTo !== user.uid) {
-        throw new Error("Esta tarea no está asignada a tu cuenta.");
-      }
+    const familiaRef = doc(
+      db,
+      "families",
+      tarea.familyId
+    );
 
-      if (
-        tarea.estado !== "pending" &&
-        tarea.estado !== "rejected"
-      ) {
-        throw new Error("Esta tarea no se puede enviar a revisión.");
-      }
-
-      transaction.update(tareaRef, {
-        estado: "review",
-        completedAt: serverTimestamp(),
-      });
-
-      return;
-    }
-
-    // 3. Aprobar o rechazar: solo administradores
-    const familiaRef = doc(db, "families", tarea.familyId);
     const familiaDoc = await transaction.get(familiaRef);
 
     if (!familiaDoc.exists()) {
-      throw new Error("No existe la familia.");
+      throw new Error("La familia no existe.");
     }
 
-    const administradores =
-      familiaDoc.data().adminIds as string[];
+    const adminIds = familiaDoc.data().adminIds ?? [];
 
-    if (!administradores.includes(user.uid)) {
-      throw new Error("No tienes permisos de administrador.");
+    if (!adminIds.includes(user.uid)) {
+      throw new Error("No eres administrador.");
     }
 
     if (tarea.estado !== "review") {
-      throw new Error("La tarea no está pendiente de revisión.");
+      throw new Error(
+        "La tarea no está pendiente de revisión."
+      );
     }
 
-    // 4. Guardar la decisión del administrador
+    const nuevoEstado =
+      accion === "aprobar" ? "approved" : "rejected";
+
     transaction.update(tareaRef, {
-      estado: accion === "aprobar" ? "approved" : "rejected",
+      estado: nuevoEstado,
       reviewedBy: user.uid,
       reviewedAt: serverTimestamp(),
     });

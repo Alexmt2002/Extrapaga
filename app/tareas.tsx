@@ -1,5 +1,5 @@
 import { router, useFocusEffect } from "expo-router";
-import { useCallback, useState } from "react";
+import { useCallback, useState, useRef } from "react";
 import {
   ActivityIndicator,
   FlatList,
@@ -10,7 +10,9 @@ import {
 } from "react-native";
 
 import {
+  cambiarEstadoTarea,
   obtenerMisTareas,
+  type AccionTarea,
   type ResultadoTareas,
   type Tarea,
 } from "@/services/taskService";
@@ -36,12 +38,88 @@ export default function Tareas() {
     }
   }, []);
 
+  const [procesandoId, setProcesandoId] = useState<string | null>(null);
+
+  const [mensajeAccion, setMensajeAccion] = useState("");
+
+  const procesandoRef = useRef(false);
+
+  
+
   // Se ejecuta al entrar o volver a esta pantalla
   useFocusEffect(
     useCallback(() => {
       cargarTareas();
     }, [cargarTareas]),
   );
+
+  
+const gestionarTarea = async (
+  tareaId: string,
+  accion: AccionTarea
+) => {
+  // Evitar ejecuciones simultáneas
+  if (procesandoRef.current) {
+    console.log("Acción duplicada bloqueada");
+    return;
+  }
+
+  procesandoRef.current = true;
+  setProcesandoId(tareaId);
+  setMensajeAccion("");
+
+  try {
+    console.log("Cambiando estado:", tareaId, accion);
+
+    await cambiarEstadoTarea(tareaId, accion);
+
+    console.log("Estado actualizado correctamente");
+
+    setMensajeAccion(
+      accion === "terminar"
+        ? "Tarea enviada a revisión."
+        : accion === "aprobar"
+          ? "Tarea aprobada correctamente."
+          : "Tarea rechazada correctamente."
+    );
+
+    // Recargar tareas después de actualizar
+    try {
+      const resultado = await obtenerMisTareas();
+      setDatos(resultado);
+    } catch (error) {
+      console.error("Error al recargar tareas:", error);
+
+      setMensajeAccion(
+        "El cambio se guardó, pero no se pudo recargar el listado."
+      );
+    }
+
+  } catch (error) {
+    console.error("Error al cambiar estado:", error);
+
+    setMensajeAccion(
+      error instanceof Error
+        ? error.message
+        : "No se pudo actualizar la tarea."
+    );
+
+    // Recuperar el estado real si la escritura falló
+    try {
+      const resultado = await obtenerMisTareas();
+      setDatos(resultado);
+    } catch (recargaError) {
+      console.error(
+        "No se pudo recuperar el listado:",
+        recargaError
+      );
+    }
+
+  } finally {
+    procesandoRef.current = false;
+    setProcesandoId(null);
+  }
+};
 
   const renderTarea = ({ item }: { item: Tarea }) => {
     const recompensa = (item.recompensaCentimos / 100)
@@ -86,6 +164,47 @@ export default function Tareas() {
               Asignada a: {item.nombreAsignado}
             </Text>
           </View>
+        )}
+
+        {/* Botón para el hijo */}
+        {!datos?.esAdministrador &&
+          (item.estado === "pending" || item.estado === "rejected") && (
+            <TouchableOpacity
+              style={styles.botonTerminar}
+              disabled={procesandoId !== null}
+              onPress={() => gestionarTarea(item.id, "terminar")}
+            >
+              <Text style={styles.textoAccion}>He terminado</Text>
+            </TouchableOpacity>
+          )}
+
+        {/* Botones para el padre administrador */}
+        {datos?.esAdministrador && item.estado === "review" && (
+          <View style={styles.botonesRevision}>
+            <TouchableOpacity
+              style={[styles.botonRevision, styles.botonAprobar]}
+              disabled={procesandoId !== null}
+              onPress={() => gestionarTarea(item.id, "aprobar")}
+            >
+              <Text style={styles.textoAccion}>Aprobar</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={[styles.botonRevision, styles.botonRechazar]}
+              disabled={procesandoId !== null}
+              onPress={() => gestionarTarea(item.id, "rechazar")}
+            >
+              <Text style={styles.textoAccion}>Rechazar</Text>
+            </TouchableOpacity>
+          </View>
+        )}
+
+        {procesandoId === item.id && (
+          <ActivityIndicator
+            size="small"
+            color="#5EC287"
+            style={{ marginTop: 12 }}
+          />
         )}
       </View>
     );
@@ -133,6 +252,10 @@ export default function Tareas() {
 
   return (
     <View style={styles.container}>
+      {mensajeAccion !== "" && (
+        <Text style={styles.mensajeAccion}>{mensajeAccion}</Text>
+      )}
+
       <FlatList
         data={datos.tareas}
         keyExtractor={(item) => item.id}
@@ -291,5 +414,41 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: "#555",
     fontWeight: "500",
+  },
+
+  botonTerminar: {
+    backgroundColor: "#5EC287",
+    padding: 13,
+    borderRadius: 10,
+    alignItems: "center",
+    marginTop: 15,
+  },
+  textoAccion: {
+    color: "#FFFFFF",
+    fontSize: 15,
+    fontWeight: "bold",
+  },
+  botonesRevision: {
+    flexDirection: "row",
+    gap: 10,
+    marginTop: 15,
+  },
+  botonRevision: {
+    flex: 1,
+    padding: 13,
+    borderRadius: 10,
+    alignItems: "center",
+  },
+  botonAprobar: {
+    backgroundColor: "#5EC287",
+  },
+  botonRechazar: {
+    backgroundColor: "#C75B5B",
+  },
+  mensajeAccion: {
+    color: "#2E7D32",
+    textAlign: "center",
+    padding: 12,
+    fontSize: 14,
   },
 });
