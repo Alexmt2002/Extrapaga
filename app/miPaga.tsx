@@ -1,26 +1,24 @@
-
+import { router, useFocusEffect } from "expo-router";
 import { useCallback, useState } from "react";
 import {
-  ActivityIndicator,
-  FlatList,
-  StyleSheet,
-  Text,
-  TouchableOpacity,
-  View,
+    ActivityIndicator,
+    FlatList,
+    StyleSheet,
+    Text,
+    TouchableOpacity,
+    View,
 } from "react-native";
-import { router, useFocusEffect } from "expo-router";
 
 import {
-  obtenerResumenPaga,
-  formatearDinero,
-  type ResumenPaga,
+    formatearDinero,
+    obtenerResumenPaga,
+    type ResumenPaga,
 } from "@/services/walletService";
 
 import type { Tarea } from "@/services/taskService";
 
 export default function MiPaga() {
-  const [resumen, setResumen] =
-    useState<ResumenPaga | null>(null);
+  const [resumen, setResumen] = useState<ResumenPaga | null>(null);
 
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState("");
@@ -33,11 +31,7 @@ export default function MiPaga() {
       const datos = await obtenerResumenPaga();
       setResumen(datos);
     } catch (e) {
-      setError(
-        e instanceof Error
-          ? e.message
-          : "No se pudo cargar tu paga."
-      );
+      setError(e instanceof Error ? e.message : "No se pudo cargar tu paga.");
     } finally {
       setCargando(false);
     }
@@ -47,7 +41,7 @@ export default function MiPaga() {
   useFocusEffect(
     useCallback(() => {
       cargarPaga();
-    }, [cargarPaga])
+    }, [cargarPaga]),
   );
 
   const renderRecompensa = ({ item }: { item: Tarea }) => (
@@ -57,13 +51,9 @@ export default function MiPaga() {
       </View>
 
       <View style={styles.infoRecompensa}>
-        <Text style={styles.nombreTarea}>
-          {item.titulo}
-        </Text>
+        <Text style={styles.nombreTarea}>{item.titulo}</Text>
 
-        <Text style={styles.estadoRecompensa}>
-          Tarea aprobada
-        </Text>
+        <Text style={styles.estadoRecompensa}>Tarea aprobada</Text>
       </View>
 
       <Text style={styles.importe}>
@@ -86,10 +76,7 @@ export default function MiPaga() {
       <View style={styles.centrado}>
         <Text style={styles.error}>{error}</Text>
 
-        <TouchableOpacity
-          style={styles.boton}
-          onPress={cargarPaga}
-        >
+        <TouchableOpacity style={styles.boton} onPress={cargarPaga}>
           <Text style={styles.textoBoton}>Reintentar</Text>
         </TouchableOpacity>
 
@@ -114,15 +101,27 @@ export default function MiPaga() {
             <Text style={styles.titulo}>MI PAGA</Text>
 
             <View style={styles.tarjetaPrincipal}>
-              <Text style={styles.etiqueta}>
-                Total de recompensas ganadas
-              </Text>
+              <Text style={styles.etiqueta}>Pendiente de cobrar</Text>
 
               <Text style={styles.total}>
-                {formatearDinero(
-                  resumen?.totalGanadoCentimos ?? 0
-                )}
+                {formatearDinero(resumen?.pendienteCentimos ?? 0)}
               </Text>
+
+              <View style={styles.estadisticas}>
+                <View style={styles.tarjetaEstadistica}>
+                  <Text style={styles.textoEstadistica}>Total ganado</Text>
+                  <Text style={styles.numero}>
+                    {formatearDinero(resumen?.totalGanadoCentimos ?? 0)}
+                  </Text>
+                </View>
+
+                <View style={styles.tarjetaEstadistica}>
+                  <Text style={styles.textoEstadistica}>Total pagado</Text>
+                  <Text style={styles.numero}>
+                    {formatearDinero(resumen?.totalPagadoCentimos ?? 0)}
+                  </Text>
+                </View>
+              </View>
 
               <Text style={styles.aclaracion}>
                 Dinero ganado con tareas aprobadas
@@ -134,18 +133,14 @@ export default function MiPaga() {
                 <Text style={styles.numero}>
                   {resumen?.tareasAprobadas ?? 0}
                 </Text>
-                <Text style={styles.textoEstadistica}>
-                  Tareas aprobadas
-                </Text>
+                <Text style={styles.textoEstadistica}>Tareas aprobadas</Text>
               </View>
 
               <View style={styles.tarjetaEstadistica}>
                 <Text style={styles.numero}>
                   {resumen?.tareasEnRevision ?? 0}
                 </Text>
-                <Text style={styles.textoEstadistica}>
-                  En revisión
-                </Text>
+                <Text style={styles.textoEstadistica}>En revisión</Text>
               </View>
             </View>
 
@@ -163,26 +158,52 @@ export default function MiPaga() {
               )}
             </TouchableOpacity>
 
-            {!!error && (
-              <Text style={styles.error}>{error}</Text>
+            {!!error && <Text style={styles.error}>{error}</Text>}
+
+            <Text style={styles.seccion}>PAGOS RECIBIDOS</Text>
+
+            {resumen?.pagos.length === 0 ? (
+              <Text style={styles.vacio}>
+                Todavía no tienes pagos registrados.
+              </Text>
+            ) : (
+              resumen?.pagos.map((pago) => (
+                <View key={pago.id} style={styles.recompensa}>
+                  <View style={styles.infoRecompensa}>
+                    <Text style={styles.nombreTarea}>Pago recibido</Text>
+
+                    <Text style={styles.estadoRecompensa}>
+                      {pago.method === "efectivo"
+                        ? "Efectivo"
+                        : pago.method === "bizum"
+                          ? "Bizum"
+                          : "Otro método"}
+                      {pago.paidAt
+                        ? ` · ${pago.paidAt.toLocaleDateString("es-ES")}`
+                        : ""}
+                    </Text>
+                  </View>
+
+                  <Text style={styles.importe}>
+                    {formatearDinero(pago.amountCentimos)}
+                  </Text>
+                </View>
+              ))
             )}
 
-            <Text style={styles.seccion}>
-              RECOMPENSAS GANADAS
-            </Text>
+            <Text style={styles.seccion}>RECOMPENSAS GANADAS</Text>
           </View>
         }
         ListEmptyComponent={
           <Text style={styles.vacio}>
-            Todavía no tienes tareas aprobadas.
-            Cuando tus padres aprueben una tarea,
-            aparecerá aquí su recompensa.
+            Todavía no tienes tareas aprobadas. Cuando tus padres aprueben una
+            tarea, aparecerá aquí su recompensa.
           </Text>
         }
         ListFooterComponent={
           <Text style={styles.nota}>
-            Los pagos realizados por tus padres se
-            registrarán en una próxima funcionalidad.
+            Los pagos realizados por tus padres se registrarán en una próxima
+            funcionalidad.
           </Text>
         }
       />

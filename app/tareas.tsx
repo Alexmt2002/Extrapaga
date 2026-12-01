@@ -286,6 +286,14 @@ export default function Tareas() {
                 onPress={() => router.push("/creartareas")}
               >
                 <Text style={styles.textoBoton}>+ Crear nueva tarea</Text>
+                {datos.esAdministrador && (
+                  <TouchableOpacity
+                    style={styles.boton}
+                    onPress={() => router.push("/gestionarPagas")}
+                  >
+                    <Text style={styles.textoBoton}>💰 Gestionar pagas</Text>
+                  </TouchableOpacity>
+                )}
               </TouchableOpacity>
             )}
           </View>
