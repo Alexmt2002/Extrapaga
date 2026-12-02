@@ -9,6 +9,8 @@ import {
   View,
 } from "react-native";
 
+import BarraNavegacion from "@/components/BarraNavegacion";
+
 import {
   cambiarEstadoTarea,
   obtenerMisTareas,
@@ -125,6 +127,27 @@ export default function Tareas() {
 
         {!!item.descripcion && (
           <Text style={styles.descripcion}>{item.descripcion}</Text>
+        )}
+
+        {item.fechaLimite && (
+          <View style={{ marginTop: 12 }}>
+            <Text style={{ color: "#666", fontSize: 14 }}>
+              📅 Fecha límite: {item.fechaLimite.toLocaleDateString("es-ES")}
+            </Text>
+
+            {item.fechaLimite.getTime() < Date.now() &&
+              (item.estado === "pending" || item.estado === "rejected") && (
+                <Text
+                  style={{
+                    color: "#C0392B",
+                    fontWeight: "bold",
+                    marginTop: 5,
+                  }}
+                >
+                  ⚠️ Fuera de plazo
+                </Text>
+              )}
+          </View>
         )}
 
         <View style={styles.filaInferior}>
@@ -308,6 +331,7 @@ export default function Tareas() {
         refreshing={cargando}
         onRefresh={cargarTareas}
       />
+      <BarraNavegacion />
     </View>
   );
 }

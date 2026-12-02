@@ -1,4 +1,4 @@
-
+import { router } from "expo-router";
 import { useEffect, useState } from "react";
 import {
   ActivityIndicator,
@@ -9,7 +9,6 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
-import { router } from "expo-router";
 
 import {
   crearTarea,
@@ -29,6 +28,7 @@ export default function CrearTareas() {
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState("");
 
+  const [fechaLimite, setFechaLimite] = useState("");
   useEffect(() => {
     const cargar = async () => {
       try {
@@ -36,7 +36,7 @@ export default function CrearTareas() {
         setHijos(resultado);
       } catch (e) {
         setError(
-          e instanceof Error ? e.message : "No se pudieron cargar los hijos."
+          e instanceof Error ? e.message : "No se pudieron cargar los hijos.",
         );
       } finally {
         setCargando(false);
@@ -81,13 +81,12 @@ export default function CrearTareas() {
         descripcion,
         assignedTo: hijoSeleccionado,
         recompensaCentimos,
+        fechaLimite: fechaLimite.trim(),
       });
 
       router.replace("/tareas");
     } catch (e) {
-      setError(
-        e instanceof Error ? e.message : "No se pudo crear la tarea."
-      );
+      setError(e instanceof Error ? e.message : "No se pudo crear la tarea.");
     } finally {
       setGuardando(false);
     }
@@ -137,6 +136,28 @@ export default function CrearTareas() {
         placeholder="Ej: 2,50"
       />
 
+      <Text style={styles.etiqueta}>Fecha límite (opcional)</Text>
+
+      <TextInput
+        style={styles.input}
+        value={fechaLimite}
+        onChangeText={setFechaLimite}
+        placeholder="AAAA-MM-DD (ej: 2026-12-05)"
+        keyboardType="numbers-and-punctuation"
+        maxLength={10}
+      />
+
+      <Text
+        style={{
+          color: "#777",
+          fontSize: 13,
+          marginBottom: 20,
+          alignSelf: "stretch",
+        }}
+      >
+        Si la dejas vacía, la tarea no tendrá fecha límite.
+      </Text>
+
       <Text style={styles.etiqueta}>Asignar a</Text>
 
       {hijos.length === 0 ? (
@@ -150,8 +171,7 @@ export default function CrearTareas() {
             onPress={() => setHijoSeleccionado(hijo.uid)}
             style={[
               styles.tarjetaHijo,
-              hijoSeleccionado === hijo.uid &&
-                styles.tarjetaSeleccionada,
+              hijoSeleccionado === hijo.uid && styles.tarjetaSeleccionada,
             ]}
           >
             <Text style={styles.avatar}>{hijo.avatar}</Text>
@@ -168,8 +188,7 @@ export default function CrearTareas() {
       <TouchableOpacity
         style={[
           styles.boton,
-          (guardando || hijos.length === 0) &&
-            styles.desactivado,
+          (guardando || hijos.length === 0) && styles.desactivado,
         ]}
         disabled={guardando || hijos.length === 0}
         onPress={guardarTarea}
@@ -181,10 +200,7 @@ export default function CrearTareas() {
         )}
       </TouchableOpacity>
 
-      <TouchableOpacity
-        onPress={() => router.back()}
-        disabled={guardando}
-      >
+      <TouchableOpacity onPress={() => router.back()} disabled={guardando}>
         <Text style={styles.volver}>Cancelar</Text>
       </TouchableOpacity>
     </ScrollView>
@@ -194,35 +210,58 @@ export default function CrearTareas() {
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: "#fff" },
   centrado: {
-    flex: 1, justifyContent: "center", alignItems: "center",
+    flex: 1,
+    justifyContent: "center",
+    alignItems: "center",
   },
   contenido: {
-    padding: 24, paddingBottom: 50, alignItems: "center",
+    padding: 24,
+    paddingBottom: 50,
+    alignItems: "center",
   },
   titulo: {
-    fontSize: 25, fontWeight: "bold", color: "#2E7D32",
+    fontSize: 25,
+    fontWeight: "bold",
+    color: "#2E7D32",
     marginBottom: 25,
   },
   etiqueta: {
-    fontSize: 16, fontWeight: "600", color: "#333",
-    alignSelf: "stretch", maxWidth: 400, marginBottom: 8,
+    fontSize: 16,
+    fontWeight: "600",
+    color: "#333",
+    alignSelf: "stretch",
+    maxWidth: 400,
+    marginBottom: 8,
   },
   input: {
-    width: "100%", maxWidth: 400, borderWidth: 1,
-    borderColor: "#C9D8CE", borderRadius: 10,
-    padding: 13, fontSize: 16, marginBottom: 20,
+    width: "100%",
+    maxWidth: 400,
+    borderWidth: 1,
+    borderColor: "#C9D8CE",
+    borderRadius: 10,
+    padding: 13,
+    fontSize: 16,
+    marginBottom: 20,
   },
   descripcion: {
-    minHeight: 100, textAlignVertical: "top",
+    minHeight: 100,
+    textAlignVertical: "top",
   },
   tarjetaHijo: {
-    flexDirection: "row", alignItems: "center",
-    backgroundColor: "#F5F9F6", borderRadius: 12,
-    borderWidth: 2, borderColor: "transparent",
-    padding: 12, marginBottom: 10, width: "100%", maxWidth: 400,
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: "#F5F9F6",
+    borderRadius: 12,
+    borderWidth: 2,
+    borderColor: "transparent",
+    padding: 12,
+    marginBottom: 10,
+    width: "100%",
+    maxWidth: 400,
   },
   tarjetaSeleccionada: {
-    backgroundColor: "#E8F5E9", borderColor: "#5EC287",
+    backgroundColor: "#E8F5E9",
+    borderColor: "#5EC287",
   },
   avatar: { fontSize: 28, marginRight: 12 },
   nombreHijo: { flex: 1, fontSize: 16, color: "#333" },
@@ -230,13 +269,19 @@ const styles = StyleSheet.create({
   aviso: { color: "#777", marginVertical: 15 },
   error: { color: "#C0392B", marginVertical: 15, textAlign: "center" },
   boton: {
-    backgroundColor: "#5EC287", borderRadius: 10,
-    padding: 16, width: "100%", maxWidth: 400,
-    alignItems: "center", marginTop: 20,
+    backgroundColor: "#5EC287",
+    borderRadius: 10,
+    padding: 16,
+    width: "100%",
+    maxWidth: 400,
+    alignItems: "center",
+    marginTop: 20,
   },
   desactivado: { opacity: 0.5 },
   textoBoton: {
-    color: "#fff", fontSize: 17, fontWeight: "bold",
+    color: "#fff",
+    fontSize: 17,
+    fontWeight: "bold",
   },
   volver: { color: "#2E7D32", marginTop: 25, fontSize: 16 },
 });

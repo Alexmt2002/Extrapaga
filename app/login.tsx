@@ -23,6 +23,7 @@ export default function Login() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const { mostrarAlerta, alerta } = useAlerta();
+  const [verPassword, setVerPassword] = useState(false);
 
   const logearte = async () => {
     if (!email.trim() || !password) {

@@ -7,6 +7,7 @@ import {
   getDocsFromServer,
   query,
   runTransaction,
+  Timestamp,
   serverTimestamp,
   updateDoc,
   where
@@ -19,12 +20,15 @@ export type HijoAsignable = {
   avatar: string;
 };
 
+
 type CrearTareaParams = {
   titulo: string;
   descripcion: string;
   assignedTo: string;
   recompensaCentimos: number;
+  fechaLimite?: string;
 };
+
 export type Tarea = {
   id: string;
   titulo: string;
@@ -37,6 +41,7 @@ export type Tarea = {
   createdAt?: Date;
   nombreAsignado: string;
   avatarAsignado: string;
+  fechaLimite?: Date | null;
 };
 
 export type ResultadoTareas = {
@@ -109,6 +114,7 @@ export const crearTarea = async ({
   descripcion,
   assignedTo,
   recompensaCentimos,
+  fechaLimite,
 }: CrearTareaParams) => {
   const user = auth.currentUser;
 
@@ -174,6 +180,48 @@ export const crearTarea = async ({
     throw new Error("Selecciona un hijo válido de tu familia.");
   }
 
+let fechaLimiteFirestore: Timestamp | null = null;
+
+if (fechaLimite?.trim()) {
+  const partes = fechaLimite.trim().split("-");
+
+  if (partes.length !== 3) {
+    throw new Error("La fecha debe tener formato AAAA-MM-DD.");
+  }
+
+  const [anio, mes, dia] = partes.map(Number);
+
+  const fecha = new Date(
+    anio,
+    mes - 1,
+    dia,
+    23,
+    59,
+    59
+  );
+
+  // Evitar fechas inexistentes, como 30 de febrero
+  if (
+    !Number.isInteger(anio) ||
+    !Number.isInteger(mes) ||
+    !Number.isInteger(dia) ||
+    anio < 2000 ||
+    anio > 2100 ||
+    fecha.getFullYear() !== anio ||
+    fecha.getMonth() !== mes - 1 ||
+    fecha.getDate() !== dia
+  ) {
+    throw new Error("Introduce una fecha válida.");
+  }
+
+  if (fecha.getTime() < Date.now()) {
+    throw new Error("La fecha límite no puede estar en el pasado.");
+  }
+
+  fechaLimiteFirestore = Timestamp.fromDate(fecha);
+}
+
+
   const tareaRef = await addDoc(collection(db, "tasks"), {
     titulo: tituloLimpio,
     descripcion: descripcionLimpia,
@@ -182,6 +230,7 @@ export const crearTarea = async ({
     assignedTo,
     recompensaCentimos,
     estado: "pending",
+    fechaLimite: fechaLimiteFirestore,
     createdAt: serverTimestamp(),
   });
 
@@ -215,6 +264,7 @@ export const obtenerMisTareas = async (): Promise<ResultadoTareas> => {
     return {
       tareas: [],
       esAdministrador: false,
+      
       tieneFamilia: false,
     };
   }
@@ -262,6 +312,7 @@ export const obtenerMisTareas = async (): Promise<ResultadoTareas> => {
         recompensaCentimos: datos.recompensaCentimos,
         estado: datos.estado,
         createdAt: datos.createdAt?.toDate(),
+        fechaLimite: datos.fechaLimite?.toDate() ?? null,
 
         nombreAsignado: perfil?.nombre ?? "Perfil pendiente",
 

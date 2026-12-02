@@ -16,6 +16,7 @@ import {
 } from "@/services/walletService";
 
 import type { Tarea } from "@/services/taskService";
+import BarraNavegacion from "@/components/BarraNavegacion";
 
 export default function MiPaga() {
   const [resumen, setResumen] = useState<ResumenPaga | null>(null);
@@ -207,6 +208,7 @@ export default function MiPaga() {
           </Text>
         }
       />
+      <BarraNavegacion />
     </View>
   );
 }

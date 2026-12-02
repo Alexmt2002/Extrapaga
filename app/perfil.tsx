@@ -1,5 +1,6 @@
 import { router } from "expo-router";
 import { Text, TouchableOpacity, View } from "react-native";
+import BarraNavegacion from "@/components/BarraNavegacion";
 
 export default function Perfil() {
   return (
@@ -80,6 +81,7 @@ export default function Perfil() {
           📋 Mis tareas
         </Text>
       </TouchableOpacity>
+      
     </View>
   );
 }

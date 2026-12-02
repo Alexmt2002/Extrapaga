@@ -15,6 +15,7 @@ import {
     TouchableOpacity,
     View,
 } from "react-native";
+import BarraNavegacion from "@/components/BarraNavegacion";
 
 export default function MiFamilia() {
   const [familia, setFamilia] = useState<DatosMiFamilia | null>(null);
@@ -157,10 +158,7 @@ export default function MiFamilia() {
           ) : null
         }
       />
-
-      <TouchableOpacity onPress={() => router.back()} style={styles.volver}>
-        <Text style={styles.enlace}>Volver</Text>
-      </TouchableOpacity>
+      <BarraNavegacion />
 
       {alerta}
     </View>
