@@ -1,16 +1,16 @@
+import { Ionicons } from "@expo/vector-icons";
 import { router, useFocusEffect } from "expo-router";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   FlatList,
+  Pressable,
   StyleSheet,
   Text,
-  TouchableOpacity,
   View,
 } from "react-native";
 
 import BarraNavegacion from "@/components/BarraNavegacion";
-
 import {
   cambiarEstadoTarea,
   obtenerMisTareas,
@@ -18,205 +18,227 @@ import {
   type ResultadoTareas,
   type Tarea,
 } from "@/services/taskService";
+import { colores } from "@/constants/colores";
+
+type Filtro = "todas" | "pending" | "review" | "approved" | "rejected";
+
+const FILTROS: { valor: Filtro; titulo: string }[] = [
+  { valor: "todas", titulo: "Todas" },
+  { valor: "pending", titulo: "Pendientes" },
+  { valor: "review", titulo: "En revisión" },
+  { valor: "approved", titulo: "Aprobadas" },
+  { valor: "rejected", titulo: "Rechazadas" },
+];
+
+const ESTADOS: Record<
+  Tarea["estado"],
+  { titulo: string; fondo: string; texto: string }
+> = {
+  pending: { titulo: "Pendiente", fondo: "#FFF3DD", texto: "#996319" },
+  review: { titulo: "En revisión", fondo: "#E7F0FE", texto: "#3565A3" },
+  approved: { titulo: "Aprobada", fondo: "#E4F6EA", texto: "#217A4F" },
+  rejected: { titulo: "Rechazada", fondo: "#FCE8E8", texto: "#B8454B" },
+};
+
+const dinero = (centimos: number) =>
+  (centimos / 100).toLocaleString("es-ES", {
+    style: "currency",
+    currency: "EUR",
+  });
 
 export default function Tareas() {
   const [datos, setDatos] = useState<ResultadoTareas | null>(null);
-  const [cargando, setCargando] = useState(true);
+  const [cargando, setCargando] = useState(false);
   const [error, setError] = useState("");
+  const [mensaje, setMensaje] = useState("");
+  const [filtro, setFiltro] = useState<Filtro>("todas");
+  const [procesandoId, setProcesandoId] = useState<string | null>(null);
+  const procesandoRef = useRef(false);
+  const cargandoRef = useRef(false);
 
   const cargarTareas = useCallback(async () => {
+    if (cargandoRef.current) return;
+    cargandoRef.current = true;
     setCargando(true);
-    setError("");
-
     try {
       const resultado = await obtenerMisTareas();
       setDatos(resultado);
+      setError("");
     } catch (e) {
       setError(
         e instanceof Error ? e.message : "No se pudieron cargar las tareas.",
       );
     } finally {
+      cargandoRef.current = false;
       setCargando(false);
     }
   }, []);
 
-  const [procesandoId, setProcesandoId] = useState<string | null>(null);
-
-  const [mensajeAccion, setMensajeAccion] = useState("");
-
-  const procesandoRef = useRef(false);
-
-  // Se ejecuta al entrar o volver a esta pantalla
   useFocusEffect(
     useCallback(() => {
-      cargarTareas();
+      void cargarTareas();
     }, [cargarTareas]),
   );
 
-  const gestionarTarea = async (tareaId: string, accion: AccionTarea) => {
-    // Evitar ejecuciones simultáneas
-    if (procesandoRef.current) {
-      console.log("Acción duplicada bloqueada");
-      return;
-    }
-
+  const gestionarTarea = async (id: string, accion: AccionTarea) => {
+    if (procesandoRef.current) return;
     procesandoRef.current = true;
-    setProcesandoId(tareaId);
-    setMensajeAccion("");
-
+    setProcesandoId(id);
+    setMensaje("");
+    setError("");
     try {
-      console.log("Cambiando estado:", tareaId, accion);
-
-      await cambiarEstadoTarea(tareaId, accion);
-
-      console.log("Estado actualizado correctamente");
-
-      setMensajeAccion(
+      // Mantener la operación ya probada en taskService: no crear
+      // transacciones adicionales ni escribir varias veces la tarea.
+      await cambiarEstadoTarea(id, accion);
+      setMensaje(
         accion === "terminar"
-          ? "Tarea enviada a revisión."
+          ? "La tarea se ha enviado a revisión."
           : accion === "aprobar"
-            ? "Tarea aprobada correctamente."
-            : "Tarea rechazada correctamente.",
+            ? "La tarea se ha aprobado correctamente."
+            : "La tarea se ha rechazado.",
       );
-
-      // Recargar tareas después de actualizar
-      try {
-        const resultado = await obtenerMisTareas();
-        setDatos(resultado);
-      } catch (error) {
-        console.error("Error al recargar tareas:", error);
-
-        setMensajeAccion(
-          "El cambio se guardó, pero no se pudo recargar el listado.",
-        );
-      }
-    } catch (error) {
-      console.error("Error al cambiar estado:", error);
-
-      setMensajeAccion(
-        error instanceof Error
-          ? error.message
-          : "No se pudo actualizar la tarea.",
+    } catch (e) {
+      setError(
+        e instanceof Error ? e.message : "No se pudo actualizar la tarea.",
       );
-
-      // Recuperar el estado real si la escritura falló
-      try {
-        const resultado = await obtenerMisTareas();
-        setDatos(resultado);
-      } catch (recargaError) {
-        console.error("No se pudo recuperar el listado:", recargaError);
-      }
     } finally {
       procesandoRef.current = false;
       setProcesandoId(null);
+      // Leer el estado real tanto después de un éxito como de un error.
+      await cargarTareas();
     }
   };
 
-  const renderTarea = ({ item }: { item: Tarea }) => {
-    const recompensa = (item.recompensaCentimos / 100)
-      .toFixed(2)
-      .replace(".", ",");
+  const tareas = datos?.tareas ?? [];
+  const tareasFiltradas = useMemo(
+    () => tareas.filter((t) => filtro === "todas" || t.estado === filtro),
+    [tareas, filtro],
+  );
+  const pendientes = tareas.filter((t) => t.estado === "pending").length;
+  const revision = tareas.filter((t) => t.estado === "review").length;
+  const aprobadas = tareas.filter((t) => t.estado === "approved").length;
+  const esAdministrador = datos?.esAdministrador ?? false;
 
+  const renderTarea = ({ item }: { item: Tarea }) => {
+    const estado = ESTADOS[item.estado];
+    const trabajando = procesandoId === item.id;
     return (
       <View style={styles.tarjeta}>
-        <View style={styles.fila}>
-          <Text style={styles.nombreTarea}>{item.titulo}</Text>
-
-          <Text style={styles.recompensa}>{recompensa} €</Text>
+        <View style={styles.tarjetaSuperior}>
+          <View style={styles.tareaTituloContenedor}>
+            <Text style={styles.tareaTitulo}>{item.titulo}</Text>
+            <Text style={styles.importe}>
+              {dinero(item.recompensaCentimos)}
+            </Text>
+          </View>
         </View>
 
         {!!item.descripcion && (
           <Text style={styles.descripcion}>{item.descripcion}</Text>
         )}
 
-        {item.fechaLimite && (
-          <View style={{ marginTop: 12 }}>
-            <Text style={{ color: "#666", fontSize: 14 }}>
-              📅 Fecha límite: {item.fechaLimite.toLocaleDateString("es-ES")}
+        <View style={styles.filaMeta}>
+          <View
+            style={[styles.estadoPildora, { backgroundColor: estado.fondo }]}
+          >
+            <Text style={[styles.estadoTexto, { color: estado.texto }]}>
+              {estado.titulo}
             </Text>
-
-            {item.fechaLimite.getTime() < Date.now() &&
-              (item.estado === "pending" || item.estado === "rejected") && (
-                <Text
-                  style={{
-                    color: "#C0392B",
-                    fontWeight: "bold",
-                    marginTop: 5,
-                  }}
-                >
-                  ⚠️ Fuera de plazo
-                </Text>
-              )}
           </View>
-        )}
-
-        <View style={styles.filaInferior}>
-          <Text style={styles.estado}>
-            {item.estado === "pending"
-              ? "Pendiente"
-              : item.estado === "review"
-                ? "En revisión"
-                : item.estado === "approved"
-                  ? "Aprobada"
-                  : "Rechazada"}
-          </Text>
-
-          {item.createdAt && (
+          {!!item.createdAt && (
             <Text style={styles.fecha}>
               {item.createdAt.toLocaleDateString("es-ES")}
             </Text>
           )}
         </View>
 
-        {datos?.esAdministrador && (
-          <View style={styles.personaAsignada}>
-            <Text style={styles.avatarAsignado}>{item.avatarAsignado}</Text>
-
-            <Text style={styles.nombreAsignado}>
-              Asignada a: {item.nombreAsignado}
+        {esAdministrador && (
+          <View style={styles.asignadoFila}>
+            <Text style={styles.avatar}>{item.avatarAsignado || "👤"}</Text>
+            <Text style={styles.asignadoTexto}>
+              Asignada a{" "}
+              <Text style={styles.asignadoNombre}>
+                {item.nombreAsignado || "Perfil pendiente"}
+              </Text>
             </Text>
           </View>
         )}
 
-        {/* Botón para el hijo */}
-        {!datos?.esAdministrador &&
+        {!esAdministrador &&
           (item.estado === "pending" || item.estado === "rejected") && (
-            <TouchableOpacity
-              style={styles.botonTerminar}
+            <Pressable
+              style={[
+                styles.botonAccion,
+                styles.botonVerde,
+                procesandoId !== null && styles.desactivado,
+              ]}
+              onPress={() => void gestionarTarea(item.id, "terminar")}
               disabled={procesandoId !== null}
-              onPress={() => gestionarTarea(item.id, "terminar")}
+              accessibilityRole="button"
+              accessibilityLabel={`Marcar como terminada: ${item.titulo}`}
             >
-              <Text style={styles.textoAccion}>He terminado</Text>
-            </TouchableOpacity>
+              {trabajando ? (
+                <ActivityIndicator color="#fff" />
+              ) : (
+                <>
+                  <Ionicons
+                    name="checkmark-circle-outline"
+                    size={19}
+                    color="#fff"
+                  />
+                  <Text style={styles.botonAccionTexto}>He terminado</Text>
+                </>
+              )}
+            </Pressable>
           )}
 
-        {/* Botones para el padre administrador */}
-        {datos?.esAdministrador && item.estado === "review" && (
+        {esAdministrador && item.estado === "review" && (
           <View style={styles.botonesRevision}>
-            <TouchableOpacity
-              style={[styles.botonRevision, styles.botonAprobar]}
+            <Pressable
+              style={[
+                styles.botonAccion,
+                styles.botonVerde,
+                styles.botonMedio,
+                procesandoId !== null && styles.desactivado,
+              ]}
+              onPress={() => void gestionarTarea(item.id, "aprobar")}
               disabled={procesandoId !== null}
-              onPress={() => gestionarTarea(item.id, "aprobar")}
+              accessibilityRole="button"
             >
-              <Text style={styles.textoAccion}>Aprobar</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={[styles.botonRevision, styles.botonRechazar]}
+              {trabajando ? (
+                <ActivityIndicator color="#fff" />
+              ) : (
+                <>
+                  <Ionicons name="checkmark" size={18} color="#fff" />
+                  <Text style={styles.botonAccionTexto}>Aprobar</Text>
+                </>
+              )}
+            </Pressable>
+            <Pressable
+              style={[
+                styles.botonAccion,
+                styles.botonRojo,
+                styles.botonMedio,
+                procesandoId !== null && styles.desactivado,
+              ]}
+              onPress={() => void gestionarTarea(item.id, "rechazar")}
               disabled={procesandoId !== null}
-              onPress={() => gestionarTarea(item.id, "rechazar")}
+              accessibilityRole="button"
             >
-              <Text style={styles.textoAccion}>Rechazar</Text>
-            </TouchableOpacity>
+              <Ionicons name="close" size={18} color="#fff" />
+              <Text style={styles.botonAccionTexto}>Rechazar</Text>
+            </Pressable>
           </View>
         )}
-
-        {procesandoId === item.id && (
-          <ActivityIndicator
-            size="small"
-            color="#5EC287"
-            style={{ marginTop: 12 }}
-          />
+        {!esAdministrador && item.estado === "review" && (
+          <Text style={styles.nota}>
+            Esperando la revisión de tu padre o tutor.
+          </Text>
+        )}
+        {!esAdministrador && item.estado === "approved" && (
+          <Text style={styles.notaExito}>
+            ¡Buen trabajo! Has ganado esta recompensa.
+          </Text>
         )}
       </View>
     );
@@ -224,112 +246,214 @@ export default function Tareas() {
 
   if (cargando && datos === null) {
     return (
-      <View style={styles.centrado}>
-        <ActivityIndicator size="large" color="#5EC287" />
-        <Text style={styles.descripcion}>Cargando tareas...</Text>
-      </View>
-    );
-  }
-
-  if (error) {
-    return (
-      <View style={styles.centrado}>
-        <Text style={styles.error}>{error}</Text>
-
-        <TouchableOpacity style={styles.boton} onPress={cargarTareas}>
-          <Text style={styles.textoBoton}>Reintentar</Text>
-        </TouchableOpacity>
-      </View>
-    );
-  }
-
-  if (!datos?.tieneFamilia) {
-    return (
-      <View style={styles.centrado}>
-        <Text style={styles.titulo}>MIS TAREAS</Text>
-
-        <Text style={styles.descripcion}>
-          Todavía no perteneces a una familia.
-        </Text>
-
-        <TouchableOpacity
-          style={styles.boton}
-          onPress={() => router.push("/configurarFamilia")}
-        >
-          <Text style={styles.textoBoton}>Configurar familia</Text>
-        </TouchableOpacity>
+      <View style={styles.pantalla}>
+        <View style={styles.centro}>
+          <ActivityIndicator size="large" color={colores.primario} />
+          <Text style={styles.subtitulo}>Cargando tareas...</Text>
+        </View>
+        <BarraNavegacion />
       </View>
     );
   }
 
   return (
-    <View style={styles.container}>
-      {mensajeAccion !== "" && (
-        <Text style={styles.mensajeAccion}>{mensajeAccion}</Text>
-      )}
-
+    <View style={styles.pantalla}>
       <FlatList
-        data={datos.tareas}
-        keyExtractor={(item) => item.id}
+        data={tareasFiltradas}
         renderItem={renderTarea}
+        keyExtractor={(item) => item.id}
         contentContainerStyle={styles.lista}
+        refreshing={cargando}
+        onRefresh={() => void cargarTareas()}
         ListHeaderComponent={
-          <View style={styles.encabezado}>
-            <Text style={styles.titulo}>
-              {datos.esAdministrador ? "TAREAS DE MI FAMILIA" : "MIS TAREAS"}
-            </Text>
+          <View style={styles.cabecera}>
+            <View style={styles.cabeceraFila}>
+              <View style={styles.flex}>
+                <Text style={styles.marca}>EXTRAPAGA</Text>
+                <Text style={styles.titulo}>
+                  {esAdministrador ? "Tareas familiares" : "Mis tareas"}
+                </Text>
+                <Text style={styles.subtitulo}>
+                  {esAdministrador
+                    ? "Organiza y revisa las tareas de tu familia"
+                    : "Sigue tus tareas y consigue recompensas"}
+                </Text>
+              </View>
+              <View style={styles.iconoCabecera}>
+                <Ionicons
+                  name="clipboard-outline"
+                  size={25}
+                  color={colores.primario}
+                />
+              </View>
+            </View>
 
-            <TouchableOpacity
-              style={styles.botonActualizar}
-              onPress={cargarTareas}
-              disabled={cargando}
-            >
-              {cargando ? (
-                <ActivityIndicator size="small" color="#2E7D32" />
-              ) : (
-                <Text style={styles.textoActualizar}>🔄 Actualizar tareas</Text>
-              )}
-            </TouchableOpacity>
+            {datos?.tieneFamilia && (
+              <>
+                <View style={styles.estadisticas}>
+                  <View style={styles.estadistica}>
+                    <Text style={styles.estadisticaNumero}>{pendientes}</Text>
+                    <Text style={styles.estadisticaEtiqueta}>Pendientes</Text>
+                  </View>
+                  <View style={styles.estadistica}>
+                    <Text style={styles.estadisticaNumero}>{revision}</Text>
+                    <Text style={styles.estadisticaEtiqueta}>En revisión</Text>
+                  </View>
+                  <View style={styles.estadistica}>
+                    <Text style={styles.estadisticaNumero}>{aprobadas}</Text>
+                    <Text style={styles.estadisticaEtiqueta}>Aprobadas</Text>
+                  </View>
+                </View>
 
-            <Text style={styles.subtitulo}>{datos.tareas.length} tareas</Text>
+                <View style={styles.accesos}>
+                  {esAdministrador ? (
+                    <>
+                      <Pressable
+                        style={styles.accesoPrincipal}
+                        onPress={() => router.push("/creartareas")}
+                      >
+                        <Ionicons
+                          name="add-circle-outline"
+                          size={20}
+                          color="#fff"
+                        />
+                        <Text style={styles.accesoPrincipalTexto}>
+                          Crear tarea
+                        </Text>
+                      </Pressable>
+                      <Pressable
+                        style={styles.accesoSecundario}
+                        onPress={() => router.push("/gestionarPagas")}
+                      >
+                        <Ionicons
+                          name="wallet-outline"
+                          size={20}
+                          color={colores.primario}
+                        />
+                        <Text style={styles.accesoSecundarioTexto}>Pagas</Text>
+                      </Pressable>
+                    </>
+                  ) : (
+                    <Pressable
+                      style={styles.accesoPrincipal}
+                      onPress={() => router.push("/miPaga")}
+                    >
+                      <Ionicons name="wallet-outline" size={20} color="#fff" />
+                      <Text style={styles.accesoPrincipalTexto}>
+                        Ver mi paga
+                      </Text>
+                    </Pressable>
+                  )}
+                </View>
 
-            {/* El monedero solo aparece para los hijos */}
-            {!datos.esAdministrador && (
-              <TouchableOpacity
-                style={styles.botonMiPaga}
-                onPress={() => router.push("/miPaga")}
-              >
-                <Text style={styles.textoMiPaga}>💰 Ver mi paga</Text>
-              </TouchableOpacity>
-            )}
-
-            {datos.esAdministrador && (
-              <TouchableOpacity
-                style={styles.boton}
-                onPress={() => router.push("/creartareas")}
-              >
-                <Text style={styles.textoBoton}>+ Crear nueva tarea</Text>
-                {datos.esAdministrador && (
-                  <TouchableOpacity
-                    style={styles.boton}
-                    onPress={() => router.push("/gestionarPagas")}
+                <View style={styles.filtrosHeader}>
+                  <Text style={styles.seccion}>Lista de tareas</Text>
+                  <Pressable
+                    onPress={() => void cargarTareas()}
+                    disabled={cargando || procesandoId !== null}
+                    style={styles.actualizar}
                   >
-                    <Text style={styles.textoBoton}>💰 Gestionar pagas</Text>
-                  </TouchableOpacity>
-                )}
-              </TouchableOpacity>
+                    {cargando ? (
+                      <ActivityIndicator
+                        size="small"
+                        color={colores.primario}
+                      />
+                    ) : (
+                      <Ionicons
+                        name="refresh-outline"
+                        size={17}
+                        color={colores.primario}
+                      />
+                    )}
+                    <Text style={styles.actualizarTexto}>Actualizar</Text>
+                  </Pressable>
+                </View>
+                <View style={styles.filtros}>
+                  {FILTROS.map((f) => (
+                    <Pressable
+                      key={f.valor}
+                      style={[
+                        styles.filtro,
+                        filtro === f.valor && styles.filtroActivo,
+                      ]}
+                      onPress={() => setFiltro(f.valor)}
+                    >
+                      <Text
+                        style={[
+                          styles.filtroTexto,
+                          filtro === f.valor && styles.filtroTextoActivo,
+                        ]}
+                      >
+                        {f.titulo}
+                      </Text>
+                    </Pressable>
+                  ))}
+                </View>
+                <Text style={styles.contador}>
+                  {tareasFiltradas.length}{" "}
+                  {tareasFiltradas.length === 1 ? "tarea" : "tareas"}
+                </Text>
+              </>
+            )}
+            {!!mensaje && (
+              <View style={styles.alertaExito}>
+                <Text style={styles.alertaExitoTexto}>{mensaje}</Text>
+              </View>
+            )}
+            {!!error && (
+              <View style={styles.alertaError}>
+                <Text style={styles.alertaErrorTexto}>{error}</Text>
+                <Pressable onPress={() => void cargarTareas()}>
+                  <Text style={styles.reintentar}>Reintentar</Text>
+                </Pressable>
+              </View>
+            )}
+            {datos && !datos.tieneFamilia && (
+              <View style={styles.sinFamilia}>
+                <Ionicons
+                  name="people-outline"
+                  size={28}
+                  color={colores.primario}
+                />
+                <Text style={styles.vacioTitulo}>
+                  Todavía no perteneces a una familia
+                </Text>
+                <Text style={styles.vacioTexto}>
+                  Únete a una familia para ver tus tareas.
+                </Text>
+                <Pressable
+                  style={styles.accesoPrincipal}
+                  onPress={() => router.push("/configurarFamilia")}
+                >
+                  <Text style={styles.accesoPrincipalTexto}>
+                    Configurar familia
+                  </Text>
+                </Pressable>
+              </View>
             )}
           </View>
         }
         ListEmptyComponent={
-          <Text style={styles.vacio}>
-            {datos.esAdministrador
-              ? "Todavía no hay tareas en tu familia."
-              : "Todavía no tienes tareas asignadas."}
-          </Text>
+          datos?.tieneFamilia ? (
+            <View style={styles.vacio}>
+              <Ionicons
+                name="file-tray-outline"
+                size={35}
+                color={colores.secundario}
+              />
+              <Text style={styles.vacioTitulo}>
+                No hay tareas en este apartado
+              </Text>
+              <Text style={styles.vacioTexto}>
+                {filtro !== "todas"
+                  ? "Prueba con otro filtro."
+                  : esAdministrador
+                    ? "Crea una tarea para empezar."
+                    : "Cuando te asignen una tarea, aparecerá aquí."}
+              </Text>
+            </View>
+          ) : null
         }
-        refreshing={cargando}
-        onRefresh={cargarTareas}
       />
       <BarraNavegacion />
     </View>
@@ -337,195 +461,237 @@ export default function Tareas() {
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: "#FFFFFF",
-  },
-  centrado: {
-    flex: 1,
-    justifyContent: "center",
-    alignItems: "center",
-    padding: 25,
-    backgroundColor: "#FFFFFF",
-  },
+  pantalla: { flex: 1, backgroundColor: colores.fondo },
+  flex: { flex: 1 },
+  centro: { flex: 1, alignItems: "center", justifyContent: "center", gap: 12 },
   lista: {
-    padding: 20,
-    paddingBottom: 40,
+    paddingHorizontal: 18,
+    paddingTop: 21,
+    paddingBottom: 30,
     flexGrow: 1,
   },
-  encabezado: {
-    marginBottom: 25,
+  cabecera: { marginBottom: 8 },
+  cabeceraFila: { flexDirection: "row", alignItems: "center", gap: 12 },
+  marca: {
+    color: colores.primario,
+    fontSize: 11,
+    fontWeight: "800",
+    letterSpacing: 2,
+    marginBottom: 6,
+  },
+  titulo: { fontSize: 27, fontWeight: "800", color: colores.texto },
+  subtitulo: {
+    fontSize: 13,
+    color: colores.secundario,
+    marginTop: 6,
+    lineHeight: 19,
+  },
+  iconoCabecera: {
+    width: 52,
+    height: 52,
+    borderRadius: 16,
+    backgroundColor: colores.primarioClaro,
+    justifyContent: "center",
     alignItems: "center",
   },
-  titulo: {
-    color: "#2E7D32",
-    fontSize: 25,
-    fontWeight: "bold",
+  estadisticas: {
+    flexDirection: "row",
+    gap: 9,
+    marginTop: 22,
+    marginBottom: 17,
+  },
+  estadistica: {
+    flex: 1,
+    paddingVertical: 15,
+    paddingHorizontal: 5,
+    borderRadius: 15,
+    backgroundColor: colores.superficie,
+    alignItems: "center",
+    borderWidth: 1,
+    borderColor: colores.borde,
+  },
+  estadisticaNumero: {
+    color: colores.primarioOscuro,
+    fontSize: 23,
+    fontWeight: "800",
+  },
+  estadisticaEtiqueta: {
+    color: colores.secundario,
+    fontSize: 11,
+    marginTop: 5,
     textAlign: "center",
-    marginBottom: 10,
   },
-  subtitulo: {
-    color: "#777",
-    fontSize: 15,
+  accesos: { flexDirection: "row", gap: 10, marginBottom: 25 },
+  accesoPrincipal: {
+    flex: 1,
+    minHeight: 48,
+    borderRadius: 13,
+    backgroundColor: colores.primario,
+    flexDirection: "row",
+    justifyContent: "center",
+    alignItems: "center",
+    gap: 7,
+    padding: 10,
   },
-  tarjeta: {
-    backgroundColor: "#F1F8F2",
-    borderRadius: 14,
-    padding: 18,
-    marginBottom: 15,
+  accesoPrincipalTexto: { color: "#FFFFFF", fontSize: 14, fontWeight: "700" },
+  accesoSecundario: {
+    flex: 1,
+    minHeight: 48,
+    borderRadius: 13,
+    backgroundColor: colores.primarioClaro,
+    flexDirection: "row",
+    justifyContent: "center",
+    alignItems: "center",
+    gap: 7,
+    padding: 10,
   },
-  fila: {
+  accesoSecundarioTexto: {
+    color: colores.primarioOscuro,
+    fontSize: 14,
+    fontWeight: "700",
+  },
+  filtrosHeader: {
     flexDirection: "row",
     justifyContent: "space-between",
+    alignItems: "center",
+    marginBottom: 12,
+  },
+  seccion: { fontSize: 17, fontWeight: "800", color: colores.texto },
+  actualizar: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    paddingVertical: 8,
+    paddingHorizontal: 9,
+  },
+  actualizarTexto: { color: colores.primario, fontWeight: "700", fontSize: 13 },
+  filtros: { flexDirection: "row", flexWrap: "wrap", gap: 7, marginBottom: 12 },
+  filtro: {
+    borderWidth: 1,
+    borderColor: colores.borde,
+    backgroundColor: colores.superficie,
+    borderRadius: 99,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+  },
+  filtroActivo: {
+    backgroundColor: colores.primario,
+    borderColor: colores.primario,
+  },
+  filtroTexto: { color: colores.secundario, fontSize: 12, fontWeight: "700" },
+  filtroTextoActivo: { color: "#FFFFFF" },
+  contador: { color: colores.secundario, fontSize: 12, marginBottom: 13 },
+  tarjeta: {
+    backgroundColor: colores.superficie,
+    padding: 17,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: colores.borde,
+    marginBottom: 13,
+  },
+  tarjetaSuperior: { marginBottom: 3 },
+  tareaTituloContenedor: {
+    flexDirection: "row",
     alignItems: "flex-start",
+    justifyContent: "space-between",
     gap: 12,
   },
-  nombreTarea: {
+  tareaTitulo: {
     flex: 1,
-    fontSize: 18,
-    fontWeight: "bold",
-    color: "#2E7D32",
+    color: colores.texto,
+    fontSize: 16,
+    fontWeight: "800",
   },
-  recompensa: {
-    fontSize: 17,
-    fontWeight: "bold",
-    color: "#2E7D32",
-  },
+  importe: { color: colores.primarioOscuro, fontSize: 16, fontWeight: "800" },
   descripcion: {
-    color: "#666",
-    fontSize: 15,
-    marginTop: 10,
-    lineHeight: 22,
+    color: colores.secundario,
+    fontSize: 13,
+    lineHeight: 20,
+    marginTop: 8,
   },
-  filaInferior: {
+  filaMeta: {
     flexDirection: "row",
+    alignItems: "center",
     justifyContent: "space-between",
-    marginTop: 16,
-  },
-  estado: {
-    color: "#357A4A",
-    fontSize: 14,
-    fontWeight: "600",
-  },
-  fecha: {
-    color: "#888",
-    fontSize: 13,
-  },
-  asignado: {
-    color: "#777",
-    fontSize: 13,
-    marginTop: 12,
-  },
-  boton: {
-    backgroundColor: "#5EC287",
-    padding: 15,
-    borderRadius: 10,
-    alignItems: "center",
     marginTop: 15,
-    minWidth: 180,
-  },
-  textoBoton: {
-    color: "#FFFFFF",
-    fontSize: 16,
-    fontWeight: "bold",
-  },
-  vacio: {
-    textAlign: "center",
-    color: "#777",
-    marginTop: 40,
-    fontSize: 16,
-  },
-  error: {
-    color: "#C0392B",
-    fontSize: 15,
-    textAlign: "center",
-  },
-
-  personaAsignada: {
-    flexDirection: "row",
-    alignItems: "center",
-    marginTop: 15,
-    paddingTop: 10,
-    borderTopWidth: 1,
-    borderTopColor: "#DDEBDD",
-  },
-  avatarAsignado: {
-    fontSize: 25,
-    marginRight: 10,
-  },
-  nombreAsignado: {
-    fontSize: 14,
-    color: "#555",
-    fontWeight: "500",
-  },
-
-  botonTerminar: {
-    backgroundColor: "#5EC287",
-    padding: 13,
-    borderRadius: 10,
-    alignItems: "center",
-    marginTop: 15,
-  },
-  textoAccion: {
-    color: "#FFFFFF",
-    fontSize: 15,
-    fontWeight: "bold",
-  },
-  botonesRevision: {
-    flexDirection: "row",
     gap: 10,
+  },
+  estadoPildora: {
+    borderRadius: 100,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+  },
+  estadoTexto: { fontSize: 12, fontWeight: "700" },
+  fecha: { fontSize: 12, color: colores.secundario },
+  asignadoFila: {
+    flexDirection: "row",
+    alignItems: "center",
+    borderTopWidth: 1,
+    borderTopColor: colores.borde,
+    paddingTop: 13,
+    marginTop: 14,
+    gap: 9,
+  },
+  avatar: { fontSize: 24 },
+  asignadoTexto: { color: colores.secundario, fontSize: 13, flex: 1 },
+  asignadoNombre: { fontWeight: "700", color: colores.texto },
+  botonAccion: {
+    minHeight: 43,
+    borderRadius: 11,
+    flexDirection: "row",
+    justifyContent: "center",
+    alignItems: "center",
+    gap: 7,
+    paddingHorizontal: 12,
     marginTop: 15,
   },
-  botonRevision: {
-    flex: 1,
-    padding: 13,
-    borderRadius: 10,
-    alignItems: "center",
-  },
-  botonAprobar: {
-    backgroundColor: "#5EC287",
-  },
-  botonRechazar: {
-    backgroundColor: "#C75B5B",
-  },
-  mensajeAccion: {
-    color: "#2E7D32",
-    textAlign: "center",
-    padding: 12,
-    fontSize: 14,
-  },
-
-  botonActualizar: {
-    backgroundColor: "#E8F5E9",
-    borderWidth: 1,
-    borderColor: "#5EC287",
-    paddingVertical: 12,
-    paddingHorizontal: 20,
-    borderRadius: 10,
-    alignItems: "center",
-    marginTop: 15,
-    width: "100%",
-    maxWidth: 400,
-  },
-  textoActualizar: {
-    color: "#2E7D32",
-    fontSize: 15,
-    fontWeight: "bold",
-  },
-
-  botonMiPaga: {
-    backgroundColor: "#5EC287",
+  botonVerde: { backgroundColor: colores.primario },
+  botonRojo: { backgroundColor: colores.peligro },
+  botonAccionTexto: { color: "#FFFFFF", fontWeight: "700", fontSize: 13 },
+  botonesRevision: { flexDirection: "row", gap: 9 },
+  botonMedio: { flex: 1 },
+  desactivado: { opacity: 0.6 },
+  nota: { marginTop: 12, fontSize: 12, color: colores.secundario },
+  notaExito: { marginTop: 12, fontSize: 12, color: colores.primario },
+  alertaExito: {
+    backgroundColor: colores.primarioClaro,
     borderRadius: 12,
-    paddingVertical: 15,
-    paddingHorizontal: 20,
-    alignItems: "center",
-    marginTop: 18,
-    width: "100%",
-    maxWidth: 400,
+    padding: 12,
+    marginBottom: 12,
   },
-  textoMiPaga: {
-    color: "#FFFFFF",
-    fontSize: 16,
-    fontWeight: "bold",
+  alertaExitoTexto: { color: colores.primarioOscuro, fontSize: 13 },
+  alertaError: {
+    backgroundColor: "#FCE8E8",
+    borderRadius: 12,
+    padding: 12,
+    marginBottom: 12,
+  },
+  alertaErrorTexto: { color: colores.peligro, fontSize: 13 },
+  reintentar: {
+    color: colores.peligro,
+    fontSize: 13,
+    fontWeight: "700",
+    marginTop: 6,
+  },
+  sinFamilia: {
+    padding: 20,
+    backgroundColor: colores.superficie,
+    borderRadius: 16,
+    alignItems: "center",
+    gap: 12,
+    marginTop: 15,
+  },
+  vacio: { alignItems: "center", padding: 28, gap: 9 },
+  vacioTitulo: {
+    fontSize: 15,
+    color: colores.texto,
+    fontWeight: "700",
+    textAlign: "center",
+  },
+  vacioTexto: {
+    fontSize: 13,
+    color: colores.secundario,
+    textAlign: "center",
+    lineHeight: 19,
   },
 });
